@@ -1,0 +1,25 @@
+# voice2txt 配置文件
+# 语音转文字工具配置
+
+# LLM 配置
+llm:
+  provider: "deepseek"  # 支持: deepseek, openai
+  model: "deepseek-v4-flash"  # 模型名称，不填则使用provider默认值
+  base_url: "https://api.deepseek.com"  # API端点，不填则使用provider默认值
+
+# ASR 配置
+asr:
+  provider: "mimo"  # 支持: mimo, ali, openai_whisper
+  model: "mimo-v2.5-asr"  # 模型名称，不填则使用provider默认值
+  base_url: "https://api.xiaomimimo.com/v1"  # API端点，不填则使用provider默认值
+
+# 大文件分片配置
+chunking:
+  max_audio_size_mb: 7  # 超过此大小自动分片（MB）
+  chunk_delay_sec: 20  # 片间延时（秒），规避限流
+  max_chunk_duration_sec: 900  # 单片最大时长（秒）
+
+# 输出配置
+output:
+  save_dir: "output"  # 输出目录（相对于项目根目录）
+  format: "md"  # 输出格式: txt, md

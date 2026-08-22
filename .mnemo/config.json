@@ -1,0 +1,11 @@
+{
+    "version": 1,
+    "scope": "project",
+    "createdAt": "2026-08-22T07:40:31.120Z",
+    "eviction": {
+        "enabled": true,
+        "maxNotes": 100,
+        "evictBatch": 10,
+        "archive": true
+    }
+}

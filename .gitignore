@@ -1,0 +1,9 @@
+# 
+.env
+.menmo
+.venv
+.claude
+
+# IDE
+__pycache__
+*密码*
