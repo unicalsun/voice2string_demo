@@ -1,207 +1,333 @@
-# voice2txt - 语音转文字工具
+# voice2txt - 语音转文字 API 服务
 
-基于 **deepagents 0.7.7** 框架的语音转文字工具，支持多种 ASR 和 LLM provider。
+基于 **deepagents 0.7.7** 框架的语音转文字工具，提供 RESTful API 接口。
 
 ## 功能特性
 
-- 🎯 **多种 ASR 支持**：MiMo（小米）、阿里通义千问、OpenAI Whisper
-- 🤖 **多种 LLM 支持**：DeepSeek、OpenAI
-- 🔧 **智能纠错**：LLM 自动纠正语音转写中的识别错误（错别字、漏字、多字等）
-- 📁 **大文件自动分片**：超过 7MB 自动分割处理
-- ⚡ **限流处理**：自动重试和退避策略
-- 🎨 **友好界面**：tkinter 文件选择 + rich 控制台输出
-
-## 核心原理
-
-本工具的工作流程：
-1. **ASR 语音识别**：将音频文件转换为文本（可能存在识别错误）
-2. **LLM 智能纠错**：基于上下文逻辑，自动纠正识别错误
-3. **输出结果**：保存纠正后的准确文本
-
-**重要说明**：LLM 的作用是**纠正转写错误**，而不是做内容概要或总结。它会保持原文的完整内容，只纠正明显的识别错误。
-
-## 输出格式
-
-输出为 Markdown (.md) 格式，包含：
-
-1. **正文**：纠正后的完整转写文本
-2. **纠正记录**：LLM 做的关键纠正列表
-
-### 输出示例
-
-```markdown
-来来来，采访一下xxx女士，今天晚上做的饭好不好吃？...
-
----
-## 纠正记录
-
-- "是你吃好吃不好吃" → "是你吃着好吃不好吃"（补充"着"，使语句通顺自然）
-- "你说了半天没回答点子上" → "你说了半天没回答到点子上"（补充"到"，符合口语习惯）
-- "xxx女士" → "xxx女士"（删除重复的"xx"，疑为语音识别重复错误）
-```
+- ✅ 音频文件上传与转写
+- ✅ 多种 ASR provider 支持（mimo, ali, openai_whisper）
+- ✅ 多种 LLM provider 支持（deepseek, openai）
+- ✅ 任务状态跟踪
+- ✅ 异步处理大文件
+- ✅ PostgreSQL 数据持久化
+- ✅ Swagger/ReDoc API 文档
+- ✅ 完整的输出接口供前端展示
 
 ## 快速开始
 
-### 1. 安装依赖
+### 1. 环境准备
 
 ```bash
-# 创建虚拟环境
-python -m venv .venv
-
-# 激活虚拟环境
-# Windows PowerShell
-.\.venv\Scripts\Activate.ps1
-
 # 安装依赖
 pip install -r requirements.txt
-```
 
-### 2. 配置 API Key
-
-复制 `.env.example` 为 `.env`，并填写对应的 API Key：
-
-```bash
+# 配置环境变量
 cp .env.example .env
+# 编辑 .env 填写 API Keys
 ```
 
-根据使用的 provider 填写：
-
-- **DeepSeek**（LLM）：`DEEPSEEK_API_KEY`
-- **MiMo**（ASR - 小米）：`MIMO_API_KEY`
-- **阿里通义千问**（ASR）：`DASHSCOPE_API_KEY`
-- **OpenAI**（LLM/ASR）：`OPENAI_API_KEY`
-
-### 3. 配置模型
-
-编辑 `config.yaml` 文件，选择要使用的 LLM 和 ASR provider：
-
-```yaml
-# LLM 配置
-llm:
-  provider: "deepseek"  # 支持: deepseek, openai
-  model: "deepseek-v4-flash"  # 模型名称
-
-# ASR 配置
-asr:
-  provider: "mimo"  # 支持: mimo, ali, openai_whisper
-```
-
-### 4. 运行
+### 2. 初始化数据库
 
 ```bash
-# 弹出文件选择框
-python main.py
-
-# 直接指定音频文件
-python main.py path/to/audio.wav
+python init_db.py
 ```
+
+### 3. 启动服务
+
+```bash
+# 开发模式（支持热重载）
+python run.py
+
+# 或使用 uvicorn 直接启动
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+```
+
+### 4. 访问 API 文档
+
+- **Swagger UI**: http://localhost:8000/docs
+- **ReDoc**: http://localhost:8000/redoc
+
+---
+
+## API 接口
+
+### 上传音频文件
+
+```bash
+# 方式一：根路径（兼容 WebUI）
+curl -X POST http://localhost:8000/api/transcription \
+  -F "file=@/path/to/audio.wav"
+
+# 方式二：标准路径
+curl -X POST http://localhost:8000/api/transcription/upload \
+  -F "file=@/path/to/audio.wav"
+```
+
+**响应示例：**
+```json
+{
+  "id": 1,
+  "task_id": "550e8400-e29b-41d4-a716-446655440000",
+  "filename": "audio.wav",
+  "file_size": 1024000,
+  "status": "pending",
+  "created_at": "2026-08-22T10:00:00"
+}
+```
+
+### 获取完整输出结果（推荐）
+
+```bash
+curl http://localhost:8000/api/transcription/tasks/{task_id}/output
+```
+
+**响应示例：**
+```json
+{
+  "task_id": "550e8400-e29b-41d4-a716-446655440000",
+  "filename": "audio.wav",
+  "file_size": 1024000,
+  "status": "completed",
+  "error_message": null,
+  "transcription": {
+    "raw_text": "ASR原始识别文本...",
+    "corrected_text": "LLM纠正后的文本...",
+    "output_path": "output/transcription_20260822.txt"
+  },
+  "usage": {
+    "input_tokens": 1500,
+    "output_tokens": 800,
+    "total_tokens": 2300
+  },
+  "timing": {
+    "created_at": "2026-08-22T10:00:00",
+    "completed_at": "2026-08-22T10:02:30",
+    "duration_seconds": 150
+  },
+  "config": {
+    "asr_provider": "mimo",
+    "asr_model": "mimo-v2.5-asr",
+    "llm_provider": "deepseek",
+    "llm_model": "deepseek-v4-flash"
+  }
+}
+```
+
+### 获取任务列表
+
+```bash
+curl http://localhost:8000/api/transcription/tasks
+```
+
+### 获取任务详情
+
+```bash
+curl http://localhost:8000/api/transcription/tasks/{task_id}
+```
+
+### 获取转写结果
+
+```bash
+curl http://localhost:8000/api/transcription/tasks/{task_id}/result
+```
+
+### 重试失败任务
+
+```bash
+curl -X POST http://localhost:8000/api/transcription/tasks/{task_id}/process
+```
+
+### 删除任务
+
+```bash
+curl -X DELETE http://localhost:8000/api/transcription/tasks/{task_id}
+```
+
+---
+
+## 前端集成示例
+
+### JavaScript/TypeScript
+
+```javascript
+// 上传音频并获取转写结果
+async function transcribeAudio(audioFile) {
+  // 1. 上传音频
+  const formData = new FormData();
+  formData.append('file', audioFile);
+  
+  const uploadRes = await fetch('/api/transcription', {
+    method: 'POST',
+    body: formData
+  });
+  const { task_id } = await uploadRes.json();
+  
+  // 2. 轮询结果
+  while (true) {
+    const res = await fetch(`/api/transcription/tasks/${task_id}/output`);
+    const data = await res.json();
+    
+    if (data.status === 'completed') {
+      return data;  // 返回完整结果
+    } else if (data.status === 'failed') {
+      throw new Error(data.error_message);
+    }
+    
+    // 等待 2 秒后继续轮询
+    await new Promise(r => setTimeout(r, 2000));
+  }
+}
+
+// 使用示例
+try {
+  const result = await transcribeAudio(audioFile);
+  console.log('转写文本:', result.transcription.corrected_text);
+  console.log('Token用量:', result.usage.total_tokens);
+  console.log('处理时长:', result.timing.duration_seconds, '秒');
+} catch (error) {
+  console.error('转写失败:', error.message);
+}
+```
+
+---
 
 ## 项目结构
 
 ```
 voice2txt/
-├── config.yaml         # 模型配置（LLM/ASR 可自定义切换）
-├── config.py           # 配置加载（dotenv + yaml）
-├── asr.py              # ASR 模块（支持多种 provider，大文件自动分片）
-├── agent.py            # deepagents 语音转文字智能体
-├── main.py             # 主入口（tkinter 文件选择 + rich 控制台输出）
-├── output/             # 生成的转写结果
-├── .env                # API Keys
-├── .env.example        # 环境变量模板
-├── requirements.txt    # 依赖清单
-└── README.md           # 本文档
+├── app/                          # FastAPI 应用
+│   ├── core/                     # 核心配置
+│   │   ├── config.py            # 应用配置
+│   │   └── database.py          # 数据库连接
+│   ├── models/                   # SQLAlchemy 模型
+│   │   └── task.py              # 任务和结果模型
+│   ├── routers/                  # API 路由
+│   │   └── transcription.py     # 转写 API
+│   ├── schemas/                  # Pydantic 模型
+│   │   └── task.py              # 请求/响应模型
+│   ├── services/                 # 业务逻辑
+│   │   └── transcription.py     # 转写服务
+│   └── main.py                   # FastAPI 应用入口
+├── config.py                     # 原有配置加载（保留）
+├── agent.py                      # 原有 agent 逻辑（保留）
+├── asr.py                        # ASR 语音识别模块（保留）
+├── run.py                        # 启动脚本
+├── init_db.py                    # 数据库初始化脚本
+├── requirements.txt              # 依赖清单
+├── .env                          # 环境变量配置
+└── .env.example                  # 环境变量模板
 ```
 
-## ASR Provider 说明
+---
 
-| Provider | 模型名 | 环境变量 | 说明 |
-|----------|--------|---------|------|
-| `mimo` | `mimo-v2.5-asr` | `MIMO_API_KEY` | 小米 MiMo ASR，支持中文 |
-| `ali` | `qwen-audio-3.0-asr-flash` | `DASHSCOPE_API_KEY` | 阿里通义千问 ASR |
-| `openai_whisper` | `whisper-1` | `OPENAI_API_KEY` | OpenAI Whisper |
+## 配置说明
 
-## LLM Provider 说明
+### 数据库配置
 
-LLM 在本项目中的作用是**纠正语音转写中的识别错误**，而不是做内容概要或总结。
+在 `.env` 文件中配置 PostgreSQL 连接：
 
-| Provider | 模型名 | 环境变量 | 说明 |
-|----------|--------|---------|------|
-| `deepseek` | `deepseek-v4-flash` | `DEEPSEEK_API_KEY` | DeepSeek V4 Flash |
-| `openai` | `gpt-4o` | `OPENAI_API_KEY` | OpenAI GPT-4o |
-
-### LLM 纠错功能
-
-语音识别（ASR）可能会产生以下错误：
-- 错别字（如同音字识别错误）
-- 漏字或多字
-- 标点符号错误
-- 逻辑不通顺的句子
-
-LLM 会基于上下文逻辑，自动纠正这些错误，使转写文本更加准确通顺。
-
-## 大文件处理
-
-当音频文件超过 7MB 时，会自动分片处理：
-
-1. 使用 `ffprobe` 获取音频时长
-2. 按大小比例计算每片时长（最大 900 秒）
-3. 使用 `ffmpeg` 分割音频
-4. 逐片调用 ASR API 识别
-5. 拼接所有片段结果
-
-**依赖 ffmpeg**：`winget install ffmpeg`
-
-## 限流处理
-
-MiMo API 对音频请求限流较严，项目内置了以下策略：
-
-- 片间延时 20 秒
-- 遇 429 自动重试（最多 4 次）
-- 指数退避（60s/120s/240s/480s）
-
-## 自定义配置
-
-### 切换 ASR Provider
-
-只需修改 `config.yaml` 中的 `asr.provider` 字段：
-
-```yaml
-asr:
-  provider: "ali"  # 改为其他 provider
+```
+DATABASE_URL=postgresql://postgres:123456@192.168.3.12:1921/voice2txt
 ```
 
-### 切换 LLM Provider
+### API Keys
 
-```yaml
-llm:
-  provider: "openai"  # 改为其他 provider
-  model: "gpt-4o"     # 指定模型
+根据使用的 provider 配置对应的 API Key：
+
+- **ASR**: `MIMO_API_KEY`, `DASHSCOPE_API_KEY`, `OPENAI_API_KEY`
+- **LLM**: `DEEPSEEK_API_KEY`, `OPENAI_API_KEY`
+
+---
+
+## 数据库表结构
+
+### tasks 表
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| id | INTEGER | 主键 |
+| task_id | VARCHAR(36) | UUID 任务标识 |
+| filename | VARCHAR(255) | 原始文件名 |
+| file_path | VARCHAR(500) | 文件存储路径 |
+| file_size | INTEGER | 文件大小（字节） |
+| status | VARCHAR(20) | 状态: pending, processing, completed, failed |
+| error_message | TEXT | 错误信息 |
+| created_at | DATETIME | 创建时间 |
+| updated_at | DATETIME | 更新时间 |
+| completed_at | DATETIME | 完成时间 |
+| asr_provider | VARCHAR(50) | ASR provider |
+| asr_model | VARCHAR(100) | ASR 模型 |
+| llm_provider | VARCHAR(50) | LLM provider |
+| llm_model | VARCHAR(100) | LLM 模型 |
+
+### transcription_results 表
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| id | INTEGER | 主键 |
+| task_id | INTEGER | 外键关联 tasks |
+| raw_text | TEXT | ASR 原始识别文本 |
+| corrected_text | TEXT | LLM 纠正后文本 |
+| output_path | VARCHAR(500) | 输出文件路径 |
+| input_tokens | INTEGER | 输入 tokens |
+| output_tokens | INTEGER | 输出 tokens |
+| total_tokens | INTEGER | 总 tokens |
+| created_at | DATETIME | 创建时间 |
+
+---
+
+## 启停命令
+
+### 启动服务
+
+```bash
+# 方式一：使用启动脚本
+python run.py
+
+# 方式二：使用 uvicorn
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+
+# 方式三：生产环境（后台运行）
+nohup uvicorn app.main:app --host 0.0.0.0 --port 8000 > app.log 2>&1 &
 ```
 
-### 自定义 API 端点
+### 停止服务
 
-如果使用第三方兼容 API，可以显式指定 `base_url`：
+```bash
+# Windows
+netstat -ano | findstr :8000 | findstr LISTENING
+taskkill /PID <PID> /F
 
-```yaml
-asr:
-  provider: "mimo"
-  base_url: "https://your-custom-api.com/v1"
+# Linux/macOS
+ps aux | grep uvicorn
+kill <PID>
 ```
 
-## 常见问题
+---
 
-### Q: 提示 "未找到环境变量" 怎么办？
+## API 接口汇总
 
-A: 确保在 `.env` 文件中配置了对应的 API Key。
+| 端点 | 方法 | 说明 |
+|------|------|------|
+| `/api/transcription` | POST | 上传音频（兼容 WebUI） |
+| `/api/transcription/upload` | POST | 上传音频（标准） |
+| `/api/transcription/tasks` | GET | 任务列表 |
+| `/api/transcription/tasks/{task_id}` | GET | 任务详情 |
+| `/api/transcription/tasks/{task_id}/output` | GET | **完整输出**（推荐前端使用） |
+| `/api/transcription/tasks/{task_id}/result` | GET | 转写结果 |
+| `/api/transcription/tasks/{task_id}/process` | POST | 重试任务 |
+| `/api/transcription/tasks/{task_id}` | DELETE | 删除任务 |
 
-### Q: 大文件处理失败？
+---
 
-A: 确保已安装 ffmpeg：`winget install ffmpeg`
+## 注意事项
 
-### Q: 429 限流错误？
+- 确保 PostgreSQL 数据库已创建并可访问
+- 音频文件支持格式：wav, mp3, m4a, ogg, flac, aac
+- 大文件处理会自动分片，需要安装 ffmpeg
+- 任务处理为异步操作，上传后返回任务 ID，可轮询查询状态
+- Windows 终端需设置 UTF-8 编码：`chcp 65001`
 
-A: 项目已内置限流处理，如果仍然频繁出现，可以增加 `config.yaml` 中的 `chunk_delay_sec` 值。
+## 相关文档
 
-## 许可证
-
-MIT License
+- [AGENTS.md](./AGENTS.md) - 项目架构和 ASR/LLM provider 详细说明

@@ -10,7 +10,10 @@
 
 | 组件 | 技术 |
 |------|------|
+| Web 框架 | `FastAPI` (RESTful API) |
 | Agent 框架 | `deepagents 0.7.7` (LangGraph 状态图) |
+| ORM | `SQLAlchemy` 2.0 |
+| 数据库 | `PostgreSQL` |
 | LLM | DeepSeek V4 Flash (`deepseek:deepseek-v4-flash`) |
 | ASR | 多 provider 支持（见下方） |
 | Python | 3.11.0 |
@@ -19,16 +22,33 @@
 
 ```
 voice2txt/
-├── config.yaml         # 模型配置（LLM/ASR 可自定义切换，只需改 provider）
-├── config.py           # 配置加载（dotenv + yaml，provider 自动映射默认值）
-├── asr.py              # ASR 模块（mimo / ali / openai_whisper，大文件自动分片）
-├── agent.py            # deepagents 语音转文字智能体
-├── main.py             # 主入口（tkinter 文件选择 + rich 控制台输出）
-├── output/             # 生成的转写结果（按时间命名）
-├── .env                # API Keys（按 provider 填写对应 Key）
-├── .env.example        # 环境变量模板
-├── AGENTS.md           # 本文档
-└── requirements.txt    # 依赖清单
+├── app/                          # FastAPI 应用
+│   ├── core/                     # 核心配置
+│   │   ├── config.py            # 应用配置（数据库、服务等）
+│   │   └── database.py          # SQLAlchemy 数据库连接
+│   ├── models/                   # SQLAlchemy 模型
+│   │   └── task.py              # 任务和结果模型
+│   ├── routers/                  # API 路由
+│   │   └── transcription.py     # 转写 API 端点
+│   ├── schemas/                  # Pydantic 模型
+│   │   └── task.py              # 请求/响应模型
+│   ├── services/                 # 业务逻辑
+│   │   └── transcription.py     # 转写服务
+│   └── main.py                   # FastAPI 应用入口
+├── config.yaml                   # 模型配置（LLM/ASR 可自定义切换）
+├── config.py                     # 配置加载（dotenv + yaml）
+├── asr.py                        # ASR 模块（mimo / ali / openai_whisper）
+├── agent.py                      # deepagents 语音转文字智能体
+├── main.py                       # 原 CLI 入口（保留，兼容 tkinter）
+├── run.py                        # FastAPI 启动脚本
+├── init_db.py                    # 数据库初始化脚本
+├── output/                       # 生成的转写结果
+├── uploads/                      # 上传的音频文件
+├── .env                          # 环境变量配置
+├── .env.example                  # 环境变量模板
+├── AGENTS.md                     # 本文档
+├── README.md                     # 使用文档
+└── requirements.txt              # 依赖清单
 ```
 
 ## ASR Provider 支持
@@ -142,16 +162,82 @@ result = agent.invoke({"messages": [HumanMessage(content="...")]})
 
 ## 运行方式
 
+### 方式一：FastAPI API 服务（推荐）
+
 ```bash
 cd C:\oc_workspace\deepagents\voice2txt
-.venv\Scripts\activate
+
+# 初始化数据库
+python init_db.py
+
+# 启动 API 服务
+python run.py
+# 或
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+```
+
+- **Swagger UI**: http://localhost:8000/docs
+- **ReDoc**: http://localhost:8000/redoc
+
+### 方式二：CLI 模式（tkinter 文件选择）
+
+```bash
 python main.py                          # 弹出文件选择框
 python main.py path/to/audio.wav        # 直接指定音频文件
+```
+
+## FastAPI API 接口
+
+### 核心接口
+
+| 端点 | 方法 | 说明 |
+|------|------|------|
+| `/api/transcription` | POST | 上传音频（兼容 WebUI） |
+| `/api/transcription/upload` | POST | 上传音频（标准） |
+| `/api/transcription/tasks` | GET | 任务列表 |
+| `/api/transcription/tasks/{task_id}` | GET | 任务详情 |
+| `/api/transcription/tasks/{task_id}/output` | GET | **完整输出**（推荐前端使用） |
+| `/api/transcription/tasks/{task_id}/result` | GET | 转写结果 |
+| `/api/transcription/tasks/{task_id}/process` | POST | 重试任务 |
+| `/api/transcription/tasks/{task_id}` | DELETE | 删除任务 |
+
+### 输出接口响应格式
+
+```json
+{
+  "task_id": "550e8400-e29b-41d4-a716-446655440000",
+  "filename": "audio.wav",
+  "status": "completed",
+  "transcription": {
+    "raw_text": "ASR原始文本",
+    "corrected_text": "LLM纠正后文本",
+    "output_path": "output/transcription_20260822.txt"
+  },
+  "usage": {
+    "input_tokens": 1500,
+    "output_tokens": 800,
+    "total_tokens": 2300
+  },
+  "timing": {
+    "created_at": "2026-08-22T10:00:00",
+    "completed_at": "2026-08-22T10:02:30",
+    "duration_seconds": 150
+  }
+}
+```
+
+### 前端集成流程
+
+```
+1. 上传音频 → POST /api/transcription → 获取 task_id
+2. 轮询结果 → GET /api/transcription/tasks/{task_id}/output
+3. 等待 status=completed → 获取完整转写结果
 ```
 
 ## 依赖
 
 ```
+# Core
 deepagents>=0.7.0
 langchain-deepseek>=1.0.0
 langchain-openai>=0.3.0
@@ -159,6 +245,20 @@ python-dotenv>=1.0.0
 pyyaml>=6.0
 httpx>=0.27.0
 rich>=13.0
+
+# FastAPI
+fastapi>=0.109.0
+uvicorn[standard]>=0.27.0
+python-multipart>=0.0.6
+
+# Database
+sqlalchemy>=2.0.0
+psycopg2-binary>=2.9.0
+alembic>=1.13.0
+
+# Validation
+pydantic>=2.0.0
+pydantic-settings>=2.0.0
 ```
 
 ## 注意事项
